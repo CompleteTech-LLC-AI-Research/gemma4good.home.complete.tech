@@ -1,3 +1,5 @@
+![Royal blue icon of three stacked server units inside an open scaffold frame, with short azure bars and one gold indicator light](docs/images/banner.png)
+
 # gemma4good.home.complete.tech
 
 Local operations workspace for the passwordless Gemma 4 Good code-server domain.
