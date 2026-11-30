@@ -1,0 +1,74 @@
+{
+ "config_sha256": "06c33ba1e49aafdf8cd56813a9b1ac3c193bba6dc7d026f9adc9e6a12b142214",
+ "fingerprint": "ee7ab936efce0fd5e5b99e04762d824b3aa0a2d64032ef9382def0e644aacc5f",
+ "inputs": {
+  "description": "Local operations scaffold for gemma4good.home.complete.tech.",
+  "icon_sha256": "c86f667568284d3c15ef376ebdf1cffabf43b5fe7f3f11ccbf2685baea91bcee",
+  "language": "HTML",
+  "license": null,
+  "override_sha256": null,
+  "owner": "CompleteTech-LLC-AI-Research",
+  "repo": "gemma4good.home.complete.tech",
+  "topics": [
+   "code-server",
+   "complete-tech",
+   "gemma",
+   "operations",
+   "workspace"
+  ],
+  "type": "infrastructure",
+  "visibility": "public"
+ },
+ "outputs": {
+  "banner.png": {
+   "bytes": 138505,
+   "chips": [
+    {
+     "box": [
+      520,
+      237.2,
+      158.6,
+      38
+     ],
+     "kind": "key",
+     "source": "cli",
+     "text": "Infrastructure"
+    },
+    {
+     "box": [
+      690.6,
+      237.2,
+      79.7,
+      38
+     ],
+     "kind": "attr",
+     "source": "cli",
+     "text": "HTML"
+    },
+    {
+     "box": [
+      782.4,
+      237.2,
+      117.6,
+      38
+     ],
+     "kind": "attr",
+     "source": "cli",
+     "text": "Local ops"
+    }
+   ],
+   "fingerprint": "ee7ab936efce0fd5e5b99e04762d824b3aa0a2d64032ef9382def0e644aacc5f",
+   "icon_source": "cli",
+   "px": [
+    2560,
+    720
+   ],
+   "repository_id": 1241026183,
+   "scale": 2,
+   "sha256": "02f052988fec4f27851d94172f030af49cff9e674a3f3b07f97dedb5d0b758a4"
+  }
+ },
+ "schema": 1,
+ "skill_version": "1.0.0",
+ "standard": "ct-std-v1"
+}
