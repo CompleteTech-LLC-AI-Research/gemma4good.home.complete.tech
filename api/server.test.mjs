@@ -1,5 +1,4 @@
 import assert from 'node:assert/strict';
-import http from 'node:http';
 import { test } from 'node:test';
 import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -33,28 +32,18 @@ test('rejects missing image', async () => {
 test('analyze returns normalized model JSON', async () => {
   let modelRequest;
   const { baseUrl, close } = await startTestServer({
-    fetchImpl: async (url, options) => {
+    fetchImpl: async (_url, options) => {
       modelRequest = JSON.parse(options.body);
-      return new Response(
-        JSON.stringify({
-          choices: [
-            {
-              message: {
-                content: JSON.stringify({
-                  summary: 'Visible standing water near a damaged pipe.',
-                  severity: 'high',
-                  category: 'infrastructure',
-                  observedIssues: ['Damaged pipe', 'Standing water'],
-                  recommendedActions: ['Mark the area', 'Escalate repair'],
-                  needsEscalation: true,
-                  confidence: 0.82,
-                }),
-              },
-            },
-          ],
-        }),
-        { status: 200, headers: { 'Content-Type': 'application/json' } }
-      );
+      const content = JSON.stringify({
+        summary: 'Visible standing water near a damaged pipe.',
+        severity: 'high',
+        category: 'infrastructure',
+        observedIssues: ['Damaged pipe', 'Standing water'],
+        recommendedActions: ['Mark the area', 'Escalate repair'],
+        needsEscalation: true,
+        confidence: 0.82,
+      });
+      return Response.json({ choices: [{ message: { content } }] });
     },
   });
 
@@ -82,31 +71,22 @@ test('analyze returns normalized model JSON', async () => {
   }
 });
 
-test('analyze can infer category without a user-selected tag', async () => {
-  let modelRequest;
+test('analyze retries an empty reply and returns the inferred category', async () => {
+  const modelRequests = [];
+  const repairedContent = JSON.stringify({
+    summary: 'Long queue at a water point suggests access pressure.',
+    severity: 'medium',
+    category: 'water_quality',
+    observedIssues: ['Long queue'],
+    recommendedActions: ['Verify queue duration'],
+    needsEscalation: false,
+    confidence: 0.63,
+  });
   const { baseUrl, close } = await startTestServer({
-    fetchImpl: async (url, options) => {
-      modelRequest = JSON.parse(options.body);
-      return new Response(
-        JSON.stringify({
-          choices: [
-            {
-              message: {
-                content: JSON.stringify({
-                  summary: 'Long queue at a water point suggests access pressure.',
-                  severity: 'medium',
-                  category: 'water_quality',
-                  observedIssues: ['Long queue'],
-                  recommendedActions: ['Verify queue duration'],
-                  needsEscalation: false,
-                  confidence: 0.63,
-                }),
-              },
-            },
-          ],
-        }),
-        { status: 200, headers: { 'Content-Type': 'application/json' } }
-      );
+    fetchImpl: async (_url, options) => {
+      modelRequests.push(JSON.parse(options.body));
+      const content = modelRequests.length === 1 ? '' : repairedContent;
+      return Response.json({ choices: [{ message: { content } }] });
     },
   });
 
@@ -119,21 +99,22 @@ test('analyze can infer category without a user-selected tag', async () => {
     assert.equal(res.status, 200);
     const body = await res.json();
     assert.equal(body.category, 'water_quality');
-    assert.match(modelRequest.messages[1].content[0].text, /infer the best category/);
+    assert.equal(modelRequests.length, 2);
+    assert.match(modelRequests[0].messages[1].content[0].text, /infer the best category/);
   } finally {
     await close();
   }
 });
 
-test('falls back when model content is empty', async () => {
+test('falls back after two empty model replies', async () => {
+  let replies = 0;
   const { baseUrl, close } = await startTestServer({
-    fetchImpl: async () =>
-      new Response(
-        JSON.stringify({
-          choices: [{ message: { content: '', reasoning_content: 'thinking only' } }],
-        }),
-        { status: 200, headers: { 'Content-Type': 'application/json' } }
-      ),
+    fetchImpl: async () => {
+      replies++;
+      return Response.json({
+        choices: [{ message: { content: '', reasoning_content: 'thinking only' } }],
+      });
+    },
   });
 
   try {
@@ -146,7 +127,9 @@ test('falls back when model content is empty', async () => {
     const body = await res.json();
     assert.equal(body.severity, 'high');
     assert.equal(body.category, 'health_risk');
+    assert.equal(body.needsEscalation, true);
     assert.equal(body.confidence, 0.2);
+    assert.equal(replies, 2);
   } finally {
     await close();
   }
