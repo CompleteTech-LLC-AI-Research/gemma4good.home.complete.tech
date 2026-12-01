@@ -249,12 +249,12 @@ test('reports endpoint returns submitted reports without image payloads', async 
   }
 });
 
-test('missioncontrol endpoint returns demo-image records instead of mock data', async () => {
+test('missioncontrol reads the demo feed and preserves limits with a trailing slash', async () => {
   const dir = await mkdtemp(join(tmpdir(), 'gemma4good-demo-images-'));
   const variationDir = join(dir, 'water_quality+sanitation');
   await mkdir(variationDir, { recursive: true });
   await writeFile(join(variationDir, 'demo.jpg'), Buffer.from([0xff, 0xd8, 0xff, 0xd9]));
-  await writeFile(join(variationDir, 'demo.json'), JSON.stringify({
+  const recentReport = {
     id: 'demo-report',
     image_file: 'demo.jpg',
     variation: 'water_quality+sanitation',
@@ -270,97 +270,40 @@ test('missioncontrol endpoint returns demo-image records instead of mock data', 
     categories: ['water_quality', 'sanitation'],
     severity: 'critical',
     short_note: 'Turbid water near poor drainage.',
+  };
+  await writeFile(join(variationDir, 'demo.json'), JSON.stringify(recentReport));
+  await writeFile(join(variationDir, 'earlier.json'), JSON.stringify({
+    ...recentReport,
+    id: 'earlier-report',
+    variation: 'sanitation',
+    timestamp: '2024-05-31T12:30:00Z',
+    categories: ['sanitation'],
+    severity: 'medium',
   }));
 
   const { baseUrl, close } = await startTestServer({ demoImagesDir: dir });
   try {
-    const res = await fetch(`${baseUrl}/api/fieldreport/missioncontrol?limit=5`);
+    const route = `${baseUrl}/api/fieldreport/missioncontrol`;
+    const res = await fetch(route);
     assert.equal(res.status, 200);
     const body = await res.json();
     assert.equal(body.ok, true);
     assert.equal(body.source.usingMockData, false);
-    assert.equal(body.source.demoReports, 1);
-    assert.equal(body.reports.length, 1);
-    assert.equal(body.reports[0].id, 'demo-report');
+    assert.equal(body.source.demoReports, 2);
+    assert.deepEqual(body.reports.map(({ id }) => id), ['demo-report', 'earlier-report']);
     assert.deepEqual(body.reports[0].categories, ['water_quality', 'sanitation']);
     assert.equal(body.metrics.highSeverity, 1);
     assert.equal(body.categoryCounts.water_quality, 1);
-    assert.equal(body.mapPoints.length, 1);
+    assert.equal(body.mapPoints.length, 2);
     assert.match(body.reports[0].imageUrl, /^\/api\/fieldreport\/demo-image\//);
-  } finally {
-    await close();
-    await rm(dir, { recursive: true, force: true });
-  }
-});
 
-test('missioncontrol endpoint accepts a trailing slash', async () => {
-  const dir = await mkdtemp(join(tmpdir(), 'gemma4good-demo-images-slash-'));
-  const variationDir = join(dir, 'health_risk');
-  await mkdir(variationDir, { recursive: true });
-  await writeFile(join(variationDir, 'demo.jpg'), Buffer.from([0xff, 0xd8, 0xff, 0xd9]));
-  await writeFile(join(variationDir, 'demo.json'), JSON.stringify({
-    id: 'slash-demo-report',
-    image_file: 'demo.jpg',
-    variation: 'health_risk',
-    timestamp: '2024-07-01T08:00:00Z',
-    location: {
-      city: 'Garowe',
-      district: 'Garowe',
-      region: 'Nugaal',
-      country: 'Somalia',
-      lat: 8.4054,
-      lon: 48.4845,
-    },
-    categories: ['health_risk'],
-    severity: 'high',
-    short_note: 'Unsafe access near a water point.',
-  }));
+    const aliasRes = await fetch(`${route}/`);
+    assert.equal(aliasRes.status, 200);
+    assert.deepEqual(await aliasRes.json(), body);
 
-  const { baseUrl, close } = await startTestServer({ demoImagesDir: dir });
-  try {
-    const res = await fetch(`${baseUrl}/api/fieldreport/missioncontrol/?limit=5`);
-    assert.equal(res.status, 200);
-    const body = await res.json();
-    assert.equal(body.ok, true);
-    assert.equal(body.reports[0].id, 'slash-demo-report');
-  } finally {
-    await close();
-    await rm(dir, { recursive: true, force: true });
-  }
-});
-
-test('missioncontrol endpoint uses fallback limit when limit is omitted', async () => {
-  const dir = await mkdtemp(join(tmpdir(), 'gemma4good-demo-images-default-limit-'));
-  for (const id of ['one', 'two']) {
-    const variationDir = join(dir, id === 'one' ? 'water_quality' : 'sanitation');
-    await mkdir(variationDir, { recursive: true });
-    await writeFile(join(variationDir, `${id}.jpg`), Buffer.from([0xff, 0xd8, 0xff, 0xd9]));
-    await writeFile(join(variationDir, `${id}.json`), JSON.stringify({
-      id,
-      image_file: `${id}.jpg`,
-      variation: id === 'one' ? 'water_quality' : 'sanitation',
-      timestamp: id === 'one' ? '2024-08-01T08:00:00Z' : '2024-08-02T08:00:00Z',
-      location: {
-        city: 'Mogadishu',
-        district: 'Hodan',
-        region: 'Banaadir',
-        country: 'Somalia',
-        lat: 2.0469,
-        lon: 45.3182,
-      },
-      categories: [id === 'one' ? 'water_quality' : 'sanitation'],
-      severity: 'medium',
-      short_note: 'Dataset report.',
-    }));
-  }
-
-  const { baseUrl, close } = await startTestServer({ demoImagesDir: dir });
-  try {
-    const res = await fetch(`${baseUrl}/api/fieldreport/missioncontrol`);
-    assert.equal(res.status, 200);
-    const body = await res.json();
-    assert.equal(body.reports.length, 2);
-    assert.equal(body.source.demoReports, 2);
+    const limitedRes = await fetch(`${route}/?limit=1`);
+    assert.equal(limitedRes.status, 200);
+    assert.deepEqual((await limitedRes.json()).reports.map(({ id }) => id), ['demo-report']);
   } finally {
     await close();
     await rm(dir, { recursive: true, force: true });
