@@ -20,6 +20,18 @@
   "visibility": "public"
  },
  "outputs": {
+  "README.md": {
+   "bytes": 6014,
+   "fingerprint": "ee7ab936efce0fd5e5b99e04762d824b3aa0a2d64032ef9382def0e644aacc5f",
+   "repository_id": 1241026183,
+   "sha256": "55a3d3c47d83ffa650722d29e75c06023d89145eb2c2c7b67a6681b48034e862",
+   "staged_description": {
+    "live_description_sha256": "495991b714da7d0758d0adee89bf7e9ed46aed7ac5392675fca6f55689294aa6",
+    "sha256": "6d603a585f7bac4a646abdf12ff2039c3945984c83fd78caba56107b63c32b08",
+    "text": "Manage deployment configuration and documentation for gemma4good.home.complete.tech."
+   },
+   "tagline_sha256": "2522713f77dfda4eee8e4de7cb8fcff67c735cd129f30d72ba67852e99687b83"
+  },
   "banner.png": {
    "bytes": 138505,
    "chips": [
@@ -66,6 +78,17 @@
    "repository_id": 1241026183,
    "scale": 2,
    "sha256": "02f052988fec4f27851d94172f030af49cff9e674a3f3b07f97dedb5d0b758a4"
+  },
+  "card.svg": {
+   "bytes": 24986,
+   "fingerprint": "630a4d0ff38dde12b4583b36afcb9e524fb0f71baccc3cc29b52eae742c2b7fe",
+   "repository_id": 1241026183,
+   "sha256": "6efed153f15e6c8c7fa9b4aa4709081bd462b4f8eda2115c50cd5053da8b0743",
+   "staged_description": {
+    "live_description_sha256": "495991b714da7d0758d0adee89bf7e9ed46aed7ac5392675fca6f55689294aa6",
+    "sha256": "6d603a585f7bac4a646abdf12ff2039c3945984c83fd78caba56107b63c32b08",
+    "text": "Manage deployment configuration and documentation for gemma4good.home.complete.tech."
+   }
   }
  },
  "schema": 1,
