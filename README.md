@@ -1,3 +1,5 @@
+![Royal blue icon of three stacked server units inside an open scaffold frame, with short azure bars and one gold indicator light](docs/images/banner.png)
+
 # gemma4good.home.complete.tech
 
 The Train deployment was retired by owner request on 2026-09-07. The domain

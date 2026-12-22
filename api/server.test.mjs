@@ -1,5 +1,4 @@
 import assert from 'node:assert/strict';
-import http from 'node:http';
 import { test } from 'node:test';
 import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -33,28 +32,18 @@ test('rejects missing image', async () => {
 test('analyze returns normalized model JSON', async () => {
   let modelRequest;
   const { baseUrl, close } = await startTestServer({
-    fetchImpl: async (url, options) => {
+    fetchImpl: async (_url, options) => {
       modelRequest = JSON.parse(options.body);
-      return new Response(
-        JSON.stringify({
-          choices: [
-            {
-              message: {
-                content: JSON.stringify({
-                  summary: 'Visible standing water near a damaged pipe.',
-                  severity: 'high',
-                  category: 'infrastructure',
-                  observedIssues: ['Damaged pipe', 'Standing water'],
-                  recommendedActions: ['Mark the area', 'Escalate repair'],
-                  needsEscalation: true,
-                  confidence: 0.82,
-                }),
-              },
-            },
-          ],
-        }),
-        { status: 200, headers: { 'Content-Type': 'application/json' } }
-      );
+      const content = JSON.stringify({
+        summary: 'Visible standing water near a damaged pipe.',
+        severity: 'high',
+        category: 'infrastructure',
+        observedIssues: ['Damaged pipe', 'Standing water'],
+        recommendedActions: ['Mark the area', 'Escalate repair'],
+        needsEscalation: true,
+        confidence: 0.82,
+      });
+      return Response.json({ choices: [{ message: { content } }] });
     },
   });
 
@@ -82,31 +71,22 @@ test('analyze returns normalized model JSON', async () => {
   }
 });
 
-test('analyze can infer category without a user-selected tag', async () => {
-  let modelRequest;
+test('analyze retries an empty reply and returns the inferred category', async () => {
+  const modelRequests = [];
+  const repairedContent = JSON.stringify({
+    summary: 'Long queue at a water point suggests access pressure.',
+    severity: 'medium',
+    category: 'water_quality',
+    observedIssues: ['Long queue'],
+    recommendedActions: ['Verify queue duration'],
+    needsEscalation: false,
+    confidence: 0.63,
+  });
   const { baseUrl, close } = await startTestServer({
-    fetchImpl: async (url, options) => {
-      modelRequest = JSON.parse(options.body);
-      return new Response(
-        JSON.stringify({
-          choices: [
-            {
-              message: {
-                content: JSON.stringify({
-                  summary: 'Long queue at a water point suggests access pressure.',
-                  severity: 'medium',
-                  category: 'water_quality',
-                  observedIssues: ['Long queue'],
-                  recommendedActions: ['Verify queue duration'],
-                  needsEscalation: false,
-                  confidence: 0.63,
-                }),
-              },
-            },
-          ],
-        }),
-        { status: 200, headers: { 'Content-Type': 'application/json' } }
-      );
+    fetchImpl: async (_url, options) => {
+      modelRequests.push(JSON.parse(options.body));
+      const content = modelRequests.length === 1 ? '' : repairedContent;
+      return Response.json({ choices: [{ message: { content } }] });
     },
   });
 
@@ -119,21 +99,22 @@ test('analyze can infer category without a user-selected tag', async () => {
     assert.equal(res.status, 200);
     const body = await res.json();
     assert.equal(body.category, 'water_quality');
-    assert.match(modelRequest.messages[1].content[0].text, /infer the best category/);
+    assert.equal(modelRequests.length, 2);
+    assert.match(modelRequests[0].messages[1].content[0].text, /infer the best category/);
   } finally {
     await close();
   }
 });
 
-test('falls back when model content is empty', async () => {
+test('falls back after two empty model replies', async () => {
+  let replies = 0;
   const { baseUrl, close } = await startTestServer({
-    fetchImpl: async () =>
-      new Response(
-        JSON.stringify({
-          choices: [{ message: { content: '', reasoning_content: 'thinking only' } }],
-        }),
-        { status: 200, headers: { 'Content-Type': 'application/json' } }
-      ),
+    fetchImpl: async () => {
+      replies++;
+      return Response.json({
+        choices: [{ message: { content: '', reasoning_content: 'thinking only' } }],
+      });
+    },
   });
 
   try {
@@ -146,7 +127,9 @@ test('falls back when model content is empty', async () => {
     const body = await res.json();
     assert.equal(body.severity, 'high');
     assert.equal(body.category, 'health_risk');
+    assert.equal(body.needsEscalation, true);
     assert.equal(body.confidence, 0.2);
+    assert.equal(replies, 2);
   } finally {
     await close();
   }
@@ -249,12 +232,12 @@ test('reports endpoint returns submitted reports without image payloads', async 
   }
 });
 
-test('missioncontrol endpoint returns demo-image records instead of mock data', async () => {
+test('missioncontrol reads the demo feed and preserves limits with a trailing slash', async () => {
   const dir = await mkdtemp(join(tmpdir(), 'gemma4good-demo-images-'));
   const variationDir = join(dir, 'water_quality+sanitation');
   await mkdir(variationDir, { recursive: true });
   await writeFile(join(variationDir, 'demo.jpg'), Buffer.from([0xff, 0xd8, 0xff, 0xd9]));
-  await writeFile(join(variationDir, 'demo.json'), JSON.stringify({
+  const recentReport = {
     id: 'demo-report',
     image_file: 'demo.jpg',
     variation: 'water_quality+sanitation',
@@ -270,61 +253,42 @@ test('missioncontrol endpoint returns demo-image records instead of mock data', 
     categories: ['water_quality', 'sanitation'],
     severity: 'critical',
     short_note: 'Turbid water near poor drainage.',
+  };
+  await writeFile(join(variationDir, 'demo.json'), JSON.stringify(recentReport));
+  await writeFile(join(variationDir, 'earlier.json'), JSON.stringify({
+    ...recentReport,
+    id: 'earlier-report',
+    variation: 'sanitation',
+    timestamp: '2024-05-31T12:30:00Z',
+    categories: ['sanitation'],
+    severity: 'medium',
   }));
 
   const { baseUrl, close } = await startTestServer({ demoImagesDir: dir });
   try {
-    const res = await fetch(`${baseUrl}/api/fieldreport/missioncontrol?limit=5`);
+    const route = `${baseUrl}/api/fieldreport/missioncontrol`;
+    const res = await fetch(route);
     assert.equal(res.status, 200);
     const body = await res.json();
     assert.equal(body.ok, true);
     assert.equal(body.source.usingMockData, false);
-    assert.equal(body.source.demoReports, 1);
-    assert.equal(body.reports.length, 1);
-    assert.equal(body.reports[0].id, 'demo-report');
+    assert.equal(body.source.demoReports, 2);
+    assert.deepEqual(body.reports.map(({ id }) => id), ['demo-report', 'earlier-report']);
     assert.deepEqual(body.reports[0].categories, ['water_quality', 'sanitation']);
     assert.equal(body.reports[0].generationStatus, 'pending_regeneration');
     assert.equal(body.reports[0].qualityStatus, 'needs_review');
     assert.equal(body.metrics.highSeverity, 1);
     assert.equal(body.categoryCounts.water_quality, 1);
-    assert.equal(body.mapPoints.length, 1);
+    assert.equal(body.mapPoints.length, 2);
     assert.match(body.reports[0].imageUrl, /^\/api\/fieldreport\/demo-image\//);
-  } finally {
-    await close();
-    await rm(dir, { recursive: true, force: true });
-  }
-});
 
-test('missioncontrol endpoint accepts a trailing slash', async () => {
-  const dir = await mkdtemp(join(tmpdir(), 'gemma4good-demo-images-slash-'));
-  const variationDir = join(dir, 'health_risk');
-  await mkdir(variationDir, { recursive: true });
-  await writeFile(join(variationDir, 'demo.jpg'), Buffer.from([0xff, 0xd8, 0xff, 0xd9]));
-  await writeFile(join(variationDir, 'demo.json'), JSON.stringify({
-    id: 'slash-demo-report',
-    image_file: 'demo.jpg',
-    variation: 'health_risk',
-    timestamp: '2024-07-01T08:00:00Z',
-    location: {
-      city: 'Garowe',
-      district: 'Garowe',
-      region: 'Nugaal',
-      country: 'Somalia',
-      lat: 8.4054,
-      lon: 48.4845,
-    },
-    categories: ['health_risk'],
-    severity: 'high',
-    short_note: 'Unsafe access near a water point.',
-  }));
+    const aliasRes = await fetch(`${route}/`);
+    assert.equal(aliasRes.status, 200);
+    assert.deepEqual(await aliasRes.json(), body);
 
-  const { baseUrl, close } = await startTestServer({ demoImagesDir: dir });
-  try {
-    const res = await fetch(`${baseUrl}/api/fieldreport/missioncontrol/?limit=5`);
-    assert.equal(res.status, 200);
-    const body = await res.json();
-    assert.equal(body.ok, true);
-    assert.equal(body.reports[0].id, 'slash-demo-report');
+    const limitedRes = await fetch(`${route}/?limit=1`);
+    assert.equal(limitedRes.status, 200);
+    assert.deepEqual((await limitedRes.json()).reports.map(({ id }) => id), ['demo-report']);
   } finally {
     await close();
     await rm(dir, { recursive: true, force: true });
